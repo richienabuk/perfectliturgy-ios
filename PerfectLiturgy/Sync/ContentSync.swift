@@ -1,13 +1,13 @@
 import Foundation
 import SwiftData
 
-enum SyncOutcome: Equatable, Sendable {
+nonisolated enum SyncOutcome: Equatable, Sendable {
     case current
     case needsSignIn
     case connection
 }
 
-struct SyncReport: Equatable, Sendable {
+nonisolated struct SyncReport: Equatable, Sendable {
     var outcome: SyncOutcome
     var bookmarksKept: Bool
 }

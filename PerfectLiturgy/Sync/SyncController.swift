@@ -109,7 +109,7 @@ final class SyncController {
     }
 }
 
-enum SyncPhase: Equatable {
+enum SyncPhase: Equatable, Sendable {
     case idle
     case working
     case finished(SyncReport)
@@ -119,11 +119,16 @@ enum BackgroundSync {
     static let identifier = "com.perfectliturgy.sync"
 
     static func register() {
-        // `using: nil` runs this on a BGTaskScheduler queue, not the main actor.
-        // Set the expiration handler here, then hop to the main actor for app work.
-        BGTaskScheduler.shared.register(forTaskWithIdentifier: identifier, using: nil) { task in
-            guard let task = task as? BGAppRefreshTask else { return }
-            let work = Task { @MainActor in
+        // Launch handlers inherit MainActor from this type. `using: .main` makes
+        // the scheduler call them on the main queue so the isolation check passes.
+        // `using: nil` called the same MainActor closure off-main and trapped in
+        // `_swift_task_checkIsolatedSwift` (Organizer: BackgroundSync.register).
+        BGTaskScheduler.shared.register(forTaskWithIdentifier: identifier, using: .main) { task in
+            guard let task = task as? BGAppRefreshTask else {
+                task.setTaskCompleted(success: false)
+                return
+            }
+            let work = Task {
                 let allowed = SyncPolicy.allowsAutomatic(
                     enabled: SyncController.shared.autoSyncEnabled(),
                     link: SyncController.shared.link()
@@ -131,15 +136,14 @@ enum BackgroundSync {
                 if allowed {
                     await SyncController.shared.runAutomatic()
                 }
-                let failed = SyncController.shared.phase == .finished(
-                    SyncReport(outcome: .connection, bookmarksKept: false)
-                ) || SyncController.shared.phase == .finished(
-                    SyncReport(outcome: .connection, bookmarksKept: true)
-                )
+                let phase = SyncController.shared.phase
+                let failed = phase == .finished(SyncReport(outcome: .connection, bookmarksKept: false))
+                    || phase == .finished(SyncReport(outcome: .connection, bookmarksKept: true))
                 task.setTaskCompleted(success: !failed)
                 schedule()
             }
-            task.expirationHandler = {
+            // Expiration runs off the main actor; keep this Sendable and hop for cancel.
+            task.expirationHandler = { @Sendable in
                 work.cancel()
                 Task { @MainActor in SyncController.shared.cancel() }
             }
