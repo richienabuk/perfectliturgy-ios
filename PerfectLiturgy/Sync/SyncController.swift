@@ -109,44 +109,21 @@ final class SyncController {
     }
 }
 
-enum SyncPhase: Equatable, Sendable {
+nonisolated enum SyncPhase: Equatable, Sendable {
     case idle
     case working
     case finished(SyncReport)
 }
 
-enum BackgroundSync {
+/// Nonisolated so launch/expiration closures are not MainActor-isolated.
+/// A MainActor handler registered with `using: nil` traps in
+/// `_swift_task_checkIsolatedSwift` when BGTaskScheduler runs it off-main.
+nonisolated enum BackgroundSync {
     static let identifier = "com.perfectliturgy.sync"
 
     static func register() {
-        // Launch handlers inherit MainActor from this type. `using: .main` makes
-        // the scheduler call them on the main queue so the isolation check passes.
-        // `using: nil` called the same MainActor closure off-main and trapped in
-        // `_swift_task_checkIsolatedSwift` (Organizer: BackgroundSync.register).
-        BGTaskScheduler.shared.register(forTaskWithIdentifier: identifier, using: .main) { task in
-            guard let task = task as? BGAppRefreshTask else {
-                task.setTaskCompleted(success: false)
-                return
-            }
-            let work = Task {
-                let allowed = SyncPolicy.allowsAutomatic(
-                    enabled: SyncController.shared.autoSyncEnabled(),
-                    link: SyncController.shared.link()
-                )
-                if allowed {
-                    await SyncController.shared.runAutomatic()
-                }
-                let phase = SyncController.shared.phase
-                let failed = phase == .finished(SyncReport(outcome: .connection, bookmarksKept: false))
-                    || phase == .finished(SyncReport(outcome: .connection, bookmarksKept: true))
-                task.setTaskCompleted(success: !failed)
-                schedule()
-            }
-            // Expiration runs off the main actor; keep this Sendable and hop for cancel.
-            task.expirationHandler = { @Sendable in
-                work.cancel()
-                Task { @MainActor in SyncController.shared.cancel() }
-            }
+        BGTaskScheduler.shared.register(forTaskWithIdentifier: identifier, using: nil) { task in
+            handle(task)
         }
     }
 
@@ -155,4 +132,45 @@ enum BackgroundSync {
         request.earliestBeginDate = Date(timeIntervalSinceNow: 15 * 60)
         try? BGTaskScheduler.shared.submit(request)
     }
+
+    private static func handle(_ task: BGTask) {
+        guard let refresh = task as? BGAppRefreshTask else {
+            task.setTaskCompleted(success: false)
+            return
+        }
+        // BGAppRefreshTask is not Sendable; the box keeps completion on this side
+        // of the MainActor hop so we never send the task into isolated work.
+        let box = RefreshBox(refresh)
+        let work = Task {
+            let success = await performAutomatic()
+            box.task.setTaskCompleted(success: success)
+            schedule()
+        }
+        refresh.expirationHandler = {
+            work.cancel()
+            Task { @MainActor in SyncController.shared.cancel() }
+        }
+    }
+
+    @MainActor
+    private static func performAutomatic() async -> Bool {
+        let allowed = SyncPolicy.allowsAutomatic(
+            enabled: SyncController.shared.autoSyncEnabled(),
+            link: SyncController.shared.link()
+        )
+        if allowed {
+            await SyncController.shared.runAutomatic()
+        }
+        let phase = SyncController.shared.phase
+        let failed = phase == .finished(SyncReport(outcome: .connection, bookmarksKept: false))
+            || phase == .finished(SyncReport(outcome: .connection, bookmarksKept: true))
+        return !failed
+    }
+}
+
+/// Bridges a non-Sendable BG task across a Task boundary. Only `setTaskCompleted`
+/// is called after MainActor work returns.
+private nonisolated struct RefreshBox: @unchecked Sendable {
+    let task: BGAppRefreshTask
+    init(_ task: BGAppRefreshTask) { self.task = task }
 }
