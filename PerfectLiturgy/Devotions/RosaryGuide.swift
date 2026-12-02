@@ -154,4 +154,77 @@ nonisolated enum RosaryGuide {
     static func suggestedID(on date: Date = .now, calendar: Calendar = .current) -> String {
         suggestedID(weekday: calendar.component(.weekday, from: date))
     }
+
+    /// Continuous reading copy for cradle Catholics: each prayer once, mysteries listed, no step clicks.
+    static func plainSections(prayers: RosaryPrayers, set: RosaryMysterySet) -> [RosaryPlainSection] {
+        [
+            RosaryPlainSection(
+                id: "opening",
+                title: "Opening prayers",
+                blocks: [
+                    .prayer(title: "Sign of the Cross", text: prayers.sign),
+                    .prayer(title: "Apostles' Creed", text: prayers.creed),
+                    .prayer(title: "Our Father", text: prayers.ourFather),
+                    .prayer(title: "Hail Mary", text: prayers.hailMary),
+                    .note("Pray three times, for faith, hope, and charity."),
+                    .prayer(title: "Glory Be", text: prayers.gloryBe),
+                    .prayer(title: "Fatima Prayer", text: prayers.fatima),
+                ]
+            ),
+            RosaryPlainSection(
+                id: "mysteries-\(set.id)",
+                title: "\(set.title) mysteries",
+                blocks: mysteryBlocks(prayers: prayers, set: set)
+            ),
+            RosaryPlainSection(
+                id: "closing",
+                title: "Concluding prayers",
+                blocks: [
+                    .prayer(title: "Hail, Holy Queen", text: prayers.hailHolyQueen),
+                    .prayer(title: "Concluding prayer", text: prayers.closing),
+                    .prayer(title: "Sign of the Cross", text: prayers.sign),
+                ]
+            ),
+        ]
+    }
+
+    private static func mysteryBlocks(prayers: RosaryPrayers, set: RosaryMysterySet) -> [RosaryPlainBlock] {
+        var blocks: [RosaryPlainBlock] = []
+        if let days = set.days, !days.isEmpty {
+            blocks.append(.note(days))
+        }
+        for (offset, title) in set.titles.enumerated() {
+            blocks.append(.mystery(number: offset + 1, title: title))
+        }
+        blocks.append(.note("On each mystery: Our Father, ten Hail Marys, Glory Be, Fatima Prayer."))
+        blocks.append(.prayer(title: "Our Father", text: prayers.ourFather))
+        blocks.append(.prayer(title: "Hail Mary", text: prayers.hailMary))
+        blocks.append(.note("Say ten times on each mystery."))
+        blocks.append(.prayer(title: "Glory Be", text: prayers.gloryBe))
+        blocks.append(.prayer(title: "Fatima Prayer", text: prayers.fatima))
+        return blocks
+    }
+}
+
+nonisolated struct RosaryPlainSection: Equatable, Sendable, Identifiable {
+    var id: String
+    var title: String
+    var blocks: [RosaryPlainBlock]
+}
+
+nonisolated enum RosaryPlainBlock: Equatable, Sendable, Identifiable {
+    case prayer(title: String, text: String)
+    case mystery(number: Int, title: String)
+    case note(String)
+
+    var id: String {
+        switch self {
+        case .prayer(let title, let text):
+            "prayer:\(title):\(text)"
+        case .mystery(let number, let title):
+            "mystery:\(number):\(title)"
+        case .note(let text):
+            "note:\(text)"
+        }
+    }
 }

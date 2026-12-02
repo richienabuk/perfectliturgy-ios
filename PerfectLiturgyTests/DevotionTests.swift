@@ -27,6 +27,55 @@ private let joyful = RosaryMysterySet(
     ]
 )
 
+@Test func `plain rosary keeps each prayer once`() {
+    let sections = RosaryGuide.plainSections(prayers: samplePrayers, set: joyful)
+    #expect(sections.map(\.title) == ["Opening prayers", "Joyful mysteries", "Concluding prayers"])
+    let openingTitles = sections[0].blocks.compactMap { block -> String? in
+        if case .prayer(let title, _) = block { return title }
+        return nil
+    }
+    #expect(openingTitles == [
+        "Sign of the Cross",
+        "Apostles' Creed",
+        "Our Father",
+        "Hail Mary",
+        "Glory Be",
+        "Fatima Prayer",
+    ])
+    let mysteryTitles = sections[1].blocks.compactMap { block -> String? in
+        if case .mystery(_, let title) = block { return title }
+        return nil
+    }
+    #expect(mysteryTitles == joyful.titles)
+    #expect(sections[2].blocks.contains { block in
+        if case .prayer(let title, let text) = block {
+            return title == "Hail, Holy Queen" && text == "Test hail holy queen."
+        }
+        return false
+    })
+}
+
+@Test func `plain rosary extras stay on the device`() throws {
+    let suite = "rosary-plain-\(UUID().uuidString)"
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defaults.removePersistentDomain(forName: suite)
+    let first = RosaryPlainStore(defaults: defaults)
+    #expect(!first.usesPlainView)
+    first.setPlainView(true)
+    let prayer = RosaryExtraItem.prayer(id: "our-father", language: "en", title: "Our Father")
+    first.add(prayer)
+    first.add(prayer)
+    #expect(first.extras.count == 1)
+    #expect(first.contains(prayer))
+
+    let second = RosaryPlainStore(defaults: defaults)
+    #expect(second.usesPlainView)
+    #expect(second.extras.count == 1)
+    #expect(second.extras[0].titleSnapshot == "Our Father")
+    second.remove(id: second.extras[0].id)
+    #expect(second.extras.isEmpty)
+}
+
 @Test func `a five mystery rosary has 81 steps`() {
     let steps = RosaryGuide.steps(prayers: samplePrayers, set: joyful)
     #expect(steps.count == 81)

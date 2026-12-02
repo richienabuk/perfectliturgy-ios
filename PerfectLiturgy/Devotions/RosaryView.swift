@@ -1,3 +1,4 @@
+import SwiftData
 import SwiftUI
 
 struct RosaryView: View {
@@ -8,10 +9,14 @@ struct RosaryView: View {
     @Environment(\.palette) private var palette
     @Environment(\.isWideLayout) private var isWide
     @Environment(\.verticalSizeClass) private var verticalSizeClass
+    @Environment(\.modelContext) private var modelContext
+
+    @State private var plainStore = RosaryPlainStore.shared
 
     @State private var showsLanguages = false
     @State private var showsMysteries = false
     @State private var openDownloads = false
+    @State private var showsAddSheet = false
     @State private var mysteryID: String?
     @State private var stepIndex = 0
 
@@ -44,9 +49,18 @@ struct RosaryView: View {
         return steps[min(stepIndex, steps.count - 1)]
     }
 
+    private var plainSections: [RosaryPlainSection] {
+        guard let pack, let mystery else { return [] }
+        return RosaryGuide.plainSections(prayers: pack.prayers, set: mystery)
+    }
+
     /// Tablet and landscape share one control line so the prayer stays on screen.
     private var usesSingleRow: Bool {
         isWide || verticalSizeClass == .compact
+    }
+
+    private var usesPlainView: Bool {
+        plainStore.usesPlainView
     }
 
     var body: some View {
@@ -59,8 +73,12 @@ struct RosaryView: View {
                             if showsMysteries, let pack, let mystery {
                                 mysteryPicker(pack: pack, selected: mystery)
                             }
-                            if let mystery, let step {
-                                reader(mystery: mystery, step: step)
+                            if pack != nil, mystery != nil {
+                                if usesPlainView {
+                                    plainReader
+                                } else if let mystery, let step {
+                                    reader(mystery: mystery, step: step)
+                                }
                             } else {
                                 DevotionMissingLanguage(message: choice.unavailableMessage) {
                                     navigation.path.append(AppRoute.downloads)
@@ -70,10 +88,11 @@ struct RosaryView: View {
                         .devotionColumn(isWide: isWide)
                     }
                     .onChange(of: stepIndex) { _, _ in
+                        guard !usesPlainView else { return }
                         proxy.scrollTo("rosary-focus", anchor: .top)
                     }
                 }
-                if step != nil {
+                if !usesPlainView, step != nil {
                     footer
                 }
             }
@@ -89,6 +108,9 @@ struct RosaryView: View {
                 },
                 onDownload: { openDownloads = true }
             )
+        }
+        .sheet(isPresented: $showsAddSheet) {
+            RosaryPlainAddSheet()
         }
     }
 
@@ -110,6 +132,9 @@ struct RosaryView: View {
                     mysteryToggle
                 }
             }
+            if pack != nil {
+                viewModePicker
+            }
         }
     }
 
@@ -121,6 +146,44 @@ struct RosaryView: View {
             .lineLimit(1)
             .minimumScaleFactor(0.75)
             .accessibilityAddTraits(.isHeader)
+    }
+
+    private var viewModePicker: some View {
+        HStack(spacing: 0) {
+            viewModeOption(title: "Guide", selected: !usesPlainView) {
+                plainStore.setPlainView(false)
+            }
+            viewModeOption(title: "Plain", selected: usesPlainView) {
+                plainStore.setPlainView(true)
+            }
+        }
+        .padding(3)
+        .background(palette.card.color, in: RoundedRectangle(cornerRadius: Radius.lg))
+        .overlay {
+            RoundedRectangle(cornerRadius: Radius.lg)
+                .strokeBorder(palette.border.color, lineWidth: 1)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("rosary.viewMode")
+    }
+
+    private func viewModeOption(title: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(AppFont.interface(size: 14, weight: .semibold))
+                .foregroundStyle(selected ? palette.primaryForeground.color : palette.foreground.color)
+                .frame(maxWidth: .infinity)
+                .frame(minHeight: ControlMetrics.minimumHeight - 6)
+                .background {
+                    if selected {
+                        RoundedRectangle(cornerRadius: Radius.md)
+                            .fill(palette.primary.color)
+                    }
+                }
+        }
+        .buttonStyle(PressScaleButtonStyle())
+        .accessibilityLabel("\(title) view")
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     private var languageButton: some View {
@@ -169,6 +232,156 @@ struct RosaryView: View {
                     .foregroundStyle(palette.mutedForeground.color)
                     .accessibilityLabel("Suggested days, \(days)")
             }
+        }
+    }
+
+    private var plainReader: some View {
+        VStack(alignment: .leading, spacing: 28) {
+            ForEach(plainSections) { section in
+                plainSection(section)
+            }
+            additionalPrayers
+        }
+        .accessibilityIdentifier("rosary.plain")
+    }
+
+    private func plainSection(_ section: RosaryPlainSection) -> some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text(section.title)
+                .font(AppFont.interface(size: 20, weight: .semibold))
+                .foregroundStyle(palette.foreground.color)
+                .accessibilityAddTraits(.isHeader)
+            ForEach(section.blocks) { block in
+                plainBlock(block)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func plainBlock(_ block: RosaryPlainBlock) -> some View {
+        switch block {
+        case .prayer(let title, let text):
+            VStack(alignment: .leading, spacing: 8) {
+                Text(title)
+                    .font(AppFont.interface(size: 16, weight: .semibold))
+                    .foregroundStyle(palette.emphasis.color)
+                ReadingText(text: text, role: DevotionText.prayer)
+            }
+        case .mystery(let number, let title):
+            Text("\(number). \(title)")
+                .font(AppFont.interface(size: 16, weight: .semibold))
+                .foregroundStyle(palette.foreground.color)
+                .fixedSize(horizontal: false, vertical: true)
+        case .note(let text):
+            Text(text)
+                .font(AppFont.interface(size: 14))
+                .foregroundStyle(palette.mutedForeground.color)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var additionalPrayers: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Additional prayers")
+                .font(AppFont.heading(size: 28))
+                .foregroundStyle(palette.foreground.color)
+                .tracking(28 * AppFont.headingTrackingFactor)
+                .accessibilityAddTraits(.isHeader)
+            Text("Add a litany, special prayer, or hymn after the rosary.")
+                .font(AppFont.interface(size: 14))
+                .foregroundStyle(palette.mutedForeground.color)
+                .fixedSize(horizontal: false, vertical: true)
+            if plainStore.extras.isEmpty {
+                Text("None added yet.")
+                    .font(AppFont.interface(size: 14))
+                    .foregroundStyle(palette.mutedForeground.color)
+            } else {
+                ForEach(plainStore.extras) { item in
+                    extraCard(item)
+                }
+            }
+            Button {
+                showsAddSheet = true
+            } label: {
+                Text("Add prayer")
+                    .font(AppFont.interface(size: 15, weight: .semibold))
+                    .foregroundStyle(palette.primary.color)
+            }
+            .buttonStyle(PressScaleButtonStyle())
+            .accessibilityIdentifier("rosary.addPrayer")
+        }
+        .padding(.top, 8)
+    }
+
+    @ViewBuilder
+    private func extraCard(_ item: RosaryExtraItem) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(item.titleSnapshot)
+                    .font(AppFont.interface(size: 16, weight: .semibold))
+                    .foregroundStyle(palette.emphasis.color)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Button("Remove") {
+                    plainStore.remove(id: item.id)
+                }
+                .font(AppFont.interface(size: 13, weight: .semibold))
+                .foregroundStyle(palette.destructive.color)
+                .buttonStyle(PressScaleButtonStyle())
+            }
+            switch resolvedExtra(item) {
+            case .prayer(let text):
+                ReadingText(text: text, role: DevotionText.prayer)
+            case .litany(let lines):
+                VStack(alignment: .leading, spacing: 10) {
+                    ForEach(lines) { line in
+                        VStack(alignment: .leading, spacing: 4) {
+                            ReadingText(text: line.call, role: DevotionText.prayer)
+                            if let response = line.response, !response.isEmpty {
+                                ReadingText(text: response, role: DevotionText.response, tint: palette.primary.color)
+                            }
+                        }
+                    }
+                }
+            case .hymn(let blocks):
+                ForEach(blocks) { block in
+                    HymnSectionCard(block: block)
+                }
+            case .missing:
+                Text("This text is not on this device.")
+                    .font(AppFont.interface(size: 14))
+                    .foregroundStyle(palette.mutedForeground.color)
+            }
+        }
+    }
+
+    private enum ResolvedExtra {
+        case prayer(String)
+        case litany([LitanyLine])
+        case hymn([HymnLyricBlock])
+        case missing
+    }
+
+    private func resolvedExtra(_ item: RosaryExtraItem) -> ResolvedExtra {
+        switch item.kind {
+        case .prayer:
+            guard case .prayers(_, let prayers) = DevotionReader.load(.prayers, language: item.language),
+                  let prayer = prayers.first(where: { $0.id == item.itemID }) else {
+                return .missing
+            }
+            return .prayer(prayer.text)
+        case .litany:
+            guard case .litanies(_, let litanies) = DevotionReader.load(.litanies, language: item.language),
+                  let litany = litanies.first(where: { $0.id == item.itemID }) else {
+                return .missing
+            }
+            return .litany(litany.lines)
+        case .hymn:
+            guard let number = item.hymnNumber else { return .missing }
+            let ref = StationHymnRef(language: item.language, hymnNumber: number, sectionIds: [])
+            guard let resolved = StationHymnResolver.resolve(ref, isLocal: true, in: modelContext) else {
+                return .missing
+            }
+            return .hymn(resolved.blocks)
         }
     }
 
