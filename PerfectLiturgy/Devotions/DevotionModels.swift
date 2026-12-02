@@ -21,7 +21,7 @@ nonisolated enum DevotionKind: String, CaseIterable, Sendable {
         switch self {
         case .order: "The fixed texts of the Mass."
         case .rosary: "A step-by-step guide, from the crucifix to the closing prayer."
-        case .stations: "Fourteen stations with reflections."
+        case .stations: "Opening, fourteen stations, and closing prayers."
         case .litanies: "Call and response."
         case .prayers: "Prayers for daily life."
         }
@@ -141,13 +141,129 @@ nonisolated struct RosaryPack: Equatable, Sendable {
     var mysteries: [RosaryMysterySet]
 }
 
+/// A hymn pointed at by a stations pack, or attached on the device.
+nonisolated struct StationHymnRef: Equatable, Sendable, Codable, Hashable {
+    var language: String
+    var hymnNumber: Int
+    var sectionIds: [String]
+}
+
+nonisolated struct StationSpokenLine: Equatable, Sendable {
+    var rubric: String?
+    var text: String
+}
+
+nonisolated struct StationAdoration: Equatable, Sendable {
+    var leader: StationSpokenLine
+    var all: StationSpokenLine
+}
+
+nonisolated struct StationPrayerLine: Equatable, Sendable, Identifiable {
+    var order: Int
+    var voice: String
+    var text: String
+    var id: Int { order }
+}
+
+nonisolated struct StationOpening: Equatable, Sendable {
+    var title: String
+    var text: String
+    var hymns: [StationHymnRef]
+}
+
 nonisolated struct Station: Equatable, Sendable, Identifiable {
     var order: Int
     var id: String
     var title: String
-    var reference: String?
+    var adoration: StationAdoration
     var meditation: String
-    var prayer: String
+    var prayers: [StationPrayerLine]
+    var commonPrayers: [String]
+    var hymns: [StationHymnRef]
+}
+
+nonisolated struct StationClosingIntention: Equatable, Sendable {
+    var label: String
+    var text: String
+    var commonPrayers: [String]
+}
+
+nonisolated struct StationMarianPrayer: Equatable, Sendable {
+    var title: String
+    var text: String
+}
+
+nonisolated struct StationClosing: Equatable, Sendable {
+    var intention: StationClosingIntention
+    var ourLadyOfSorrows: StationMarianPrayer
+    var hymns: [StationHymnRef]
+}
+
+nonisolated struct StationCommonPrayers: Equatable, Sendable {
+    var ourFather: String
+    var hailMary: String
+    var gloryBe: String
+
+    func text(for key: String) -> String? {
+        switch key {
+        case "our_father": ourFather
+        case "hail_mary": hailMary
+        case "glory_be": gloryBe
+        default: nil
+        }
+    }
+
+    func label(for key: String) -> String {
+        switch key {
+        case "our_father": "Our Father"
+        case "hail_mary": "Hail Mary"
+        case "glory_be": "Glory Be"
+        default: key.replacingOccurrences(of: "_", with: " ").capitalized
+        }
+    }
+}
+
+nonisolated struct StationsPack: Equatable, Sendable {
+    var opening: StationOpening
+    var stations: [Station]
+    var closing: StationClosing
+    var prayers: StationCommonPrayers
+}
+
+/// One stop in the guided Stations walk: opening, a station, or closing.
+nonisolated enum StationsStep: Hashable, Sendable {
+    case opening
+    case station(order: Int)
+    case closing
+
+    var title: String {
+        switch self {
+        case .opening: "Opening"
+        case .station: "Station"
+        case .closing: "Closing"
+        }
+    }
+}
+
+enum StationsGuide {
+    static func steps(in pack: StationsPack) -> [StationsStep] {
+        var result: [StationsStep] = [.opening]
+        result.append(contentsOf: pack.stations.map { .station(order: $0.order) })
+        result.append(.closing)
+        return result
+    }
+
+    static func index(of step: StationsStep, in pack: StationsPack) -> Int? {
+        steps(in: pack).firstIndex(of: step)
+    }
+
+    static func neighbor(of step: StationsStep, in pack: StationsPack, delta: Int) -> StationsStep? {
+        let all = steps(in: pack)
+        guard let index = all.firstIndex(of: step) else { return nil }
+        let next = index + delta
+        guard all.indices.contains(next) else { return nil }
+        return all[next]
+    }
 }
 
 nonisolated struct Litany: Equatable, Sendable, Identifiable {
@@ -178,7 +294,7 @@ nonisolated struct SpecialPrayer: Equatable, Sendable, Identifiable {
 nonisolated enum DevotionBody: Equatable, Sendable {
     case order(language: String, parts: [MassPart])
     case rosary(language: String, pack: RosaryPack)
-    case stations(language: String, stations: [Station])
+    case stations(language: String, pack: StationsPack)
     case litanies(language: String, litanies: [Litany])
     case prayers(language: String, prayers: [SpecialPrayer])
 
@@ -197,7 +313,7 @@ nonisolated enum DevotionBody: Equatable, Sendable {
         switch self {
         case .order(_, let parts): parts.isEmpty
         case .rosary(_, let pack): pack.mysteries.isEmpty
-        case .stations(_, let stations): stations.isEmpty
+        case .stations(_, let pack): pack.stations.isEmpty
         case .litanies(_, let litanies): litanies.isEmpty
         case .prayers(_, let prayers): prayers.isEmpty
         }

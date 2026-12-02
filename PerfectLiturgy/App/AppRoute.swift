@@ -4,7 +4,7 @@ nonisolated enum AppRoute: Hashable, Sendable {
     case orderOfMass
     case rosary
     case stations
-    case station(order: Int)
+    case stationStep(StationsStep)
     case litanies
     case litany(id: String)
     case prayers
@@ -21,7 +21,7 @@ nonisolated enum AppRoute: Hashable, Sendable {
         case .orderOfMass: "Order of Mass"
         case .rosary: "Holy Rosary"
         case .stations: "Stations of the Cross"
-        case .station: "Station"
+        case .stationStep(let step): step.title
         case .litanies: "Litanies"
         case .litany: "Litany"
         case .prayers: "Special Prayers"

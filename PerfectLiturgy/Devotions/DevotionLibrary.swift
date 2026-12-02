@@ -22,13 +22,13 @@ enum DevotionLibrary {
            let body = decode(kind, data: data) {
             return body
         }
-        guard
-            let url = bundledURL(kind, language: language, bundle: bundle),
-            let data = try? Data(contentsOf: url)
-        else {
-            return nil
+        for url in bundledURLs(kind, language: language, bundle: bundle) {
+            guard let data = try? Data(contentsOf: url), let body = decode(kind, data: data) else {
+                continue
+            }
+            return body
         }
-        return decode(kind, data: data)
+        return nil
     }
 
     static func decode(_ kind: DevotionKind, data: Data) -> DevotionBody? {
@@ -77,18 +77,50 @@ enum DevotionLibrary {
             }
             return .rosary(language: file.language, pack: RosaryPack(prayers: prayers, mysteries: mysteries))
         case .stations:
-            guard let file = try? decoder.decode(Envelope<[RawStation]>.self, from: data) else { return nil }
-            let stations = ordered(file.data).map { raw in
+            guard let file = try? decoder.decode(Envelope<RawStationsPack>.self, from: data) else { return nil }
+            let opening = StationOpening(
+                title: file.data.opening.title,
+                text: file.data.opening.text,
+                hymns: file.data.opening.hymns ?? []
+            )
+            let stations = ordered(file.data.stations).map { raw in
                 Station(
                     order: raw.order,
                     id: raw.id ?? DevotionID.slug(raw.title),
                     title: raw.title,
-                    reference: raw.reference,
-                    meditation: raw.meditation,
-                    prayer: raw.prayer
+                    adoration: StationAdoration(
+                        leader: StationSpokenLine(rubric: raw.adoration.leader.rubric, text: raw.adoration.leader.text),
+                        all: StationSpokenLine(rubric: raw.adoration.all.rubric, text: raw.adoration.all.text)
+                    ),
+                    meditation: raw.meditation.leader.text,
+                    prayers: raw.prayers.enumerated().map { index, prayer in
+                        StationPrayerLine(order: index + 1, voice: prayer.voice, text: prayer.text)
+                    },
+                    commonPrayers: raw.commonPrayers,
+                    hymns: raw.hymns ?? []
                 )
             }
-            return .stations(language: file.language, stations: stations)
+            let closing = StationClosing(
+                intention: StationClosingIntention(
+                    label: file.data.closing.intention.label,
+                    text: file.data.closing.intention.text,
+                    commonPrayers: file.data.closing.intention.commonPrayers
+                ),
+                ourLadyOfSorrows: StationMarianPrayer(
+                    title: file.data.closing.ourLadyOfSorrows.title,
+                    text: file.data.closing.ourLadyOfSorrows.text
+                ),
+                hymns: file.data.closing.hymns ?? []
+            )
+            let prayers = StationCommonPrayers(
+                ourFather: file.data.prayers.ourFather,
+                hailMary: file.data.prayers.hailMary,
+                gloryBe: file.data.prayers.gloryBe
+            )
+            return .stations(
+                language: file.language,
+                pack: StationsPack(opening: opening, stations: stations, closing: closing, prayers: prayers)
+            )
         case .litanies:
             guard let file = try? decoder.decode(Envelope<[RawLitany]>.self, from: data) else { return nil }
             let litanies = ordered(file.data).map { raw in
@@ -121,6 +153,11 @@ enum DevotionLibrary {
     }
 
     static func bundledURL(_ kind: DevotionKind, language: String, bundle: Bundle) -> URL? {
+        bundledURLs(kind, language: language, bundle: bundle).first
+    }
+
+    /// Catalogue first, then fixture copies. A stale catalogue that fails decode does not block the fixture.
+    static func bundledURLs(_ kind: DevotionKind, language: String, bundle: Bundle) -> [URL] {
         let names = [
             "\(kind.rawValue)_\(language)_catalogue",
             "\(kind.rawValue)_\(language)",
@@ -132,23 +169,27 @@ enum DevotionLibrary {
             "Fixtures",
             "Devotions/Fixtures",
         ]
+        var urls: [URL] = []
+        var seen: Set<URL> = []
         for name in names {
             for folder in folders {
-                if let folder, let url = bundle.url(forResource: name, withExtension: "json", subdirectory: folder) {
-                    return url
+                let url = if let folder {
+                    bundle.url(forResource: name, withExtension: "json", subdirectory: folder)
+                } else {
+                    bundle.url(forResource: name, withExtension: "json")
                 }
-                if folder == nil, let url = bundle.url(forResource: name, withExtension: "json") {
-                    return url
-                }
+                guard let url, seen.insert(url).inserted else { continue }
+                urls.append(url)
             }
         }
         if kind == .litanies {
             let folder = "litanies_\(language)"
-            if let url = bundle.url(forResource: "litanies", withExtension: "json", subdirectory: folder) {
-                return url
+            if let url = bundle.url(forResource: "litanies", withExtension: "json", subdirectory: folder),
+               seen.insert(url).inserted {
+                urls.append(url)
             }
         }
-        return nil
+        return urls
     }
 
     private static func ordered<T>(_ values: [T], order: (T) -> Int) -> [T] {
@@ -220,13 +261,70 @@ private struct RawMysteryTitle: Decodable, Orderable {
     var title: String
 }
 
+private struct RawStationsPack: Decodable {
+    var opening: RawStationOpening
+    var stations: [RawStation]
+    var closing: RawStationClosing
+    var prayers: RawStationPrayers
+}
+
+private struct RawStationOpening: Decodable {
+    var title: String
+    var text: String
+    var hymns: [StationHymnRef]?
+}
+
 private struct RawStation: Decodable, Orderable {
     var order: Int
     var id: String?
     var title: String
-    var reference: String?
-    var meditation: String
-    var prayer: String
+    var adoration: RawStationAdoration
+    var meditation: RawStationMeditation
+    var prayers: [RawStationPrayer]
+    var commonPrayers: [String]
+    var hymns: [StationHymnRef]?
+}
+
+private struct RawStationAdoration: Decodable {
+    var leader: RawStationSpoken
+    var all: RawStationSpoken
+}
+
+private struct RawStationSpoken: Decodable {
+    var rubric: String?
+    var text: String
+}
+
+private struct RawStationMeditation: Decodable {
+    var leader: RawStationSpoken
+}
+
+private struct RawStationPrayer: Decodable {
+    var voice: String
+    var text: String
+}
+
+private struct RawStationClosing: Decodable {
+    var intention: RawStationIntention
+    var ourLadyOfSorrows: RawStationMarian
+    var hymns: [StationHymnRef]?
+}
+
+private struct RawStationIntention: Decodable {
+    var label: String
+    var text: String
+    var commonPrayers: [String]
+}
+
+private struct RawStationMarian: Decodable {
+    var title: String
+    var text: String
+}
+
+private struct RawStationPrayers: Decodable {
+    var ourFather: String
+    var hailMary: String
+    var gloryBe: String
 }
 
 private struct RawLitany: Decodable, Orderable {

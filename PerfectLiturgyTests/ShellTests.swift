@@ -31,7 +31,9 @@ import Testing
     #expect(AppRoute.hymn(id: "sample").title == "Hymn")
     #expect(AppRoute.litany(id: "sample").title == "Litany")
     #expect(AppRoute.prayer(id: "sample").title == "Prayer")
-    #expect(AppRoute.station(order: 1).title == "Station")
+    #expect(AppRoute.stationStep(.station(order: 1)).title == "Station")
+    #expect(AppRoute.stationStep(.opening).title == "Opening")
+    #expect(AppRoute.stationStep(.closing).title == "Closing")
 }
 
 @Test(arguments: [

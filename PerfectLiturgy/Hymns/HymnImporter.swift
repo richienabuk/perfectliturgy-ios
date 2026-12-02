@@ -424,6 +424,10 @@ enum HymnImporter {
         }
     }
 
+    static func record(language: String, number: Int, in context: ModelContext) -> HymnRecord? {
+        try? fetch(language: language, number: number, in: context)
+    }
+
     private static func fetch(language: String, number: Int, in context: ModelContext) throws -> HymnRecord? {
         let descriptor = FetchDescriptor<HymnRecord>(
             predicate: #Predicate { $0.language == language && $0.hymnNumber == number }

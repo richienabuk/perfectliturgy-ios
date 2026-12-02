@@ -116,8 +116,7 @@ Lists every pack available for download or sync. The app merges this with local 
 | `pack_id` | yes | Path id for download/sync |
 | `type` | yes | One of the fixed category types above |
 | `language` | usually | ISO-ish code; calendars may omit and use country in `pack_id` |
-| `display_name` | yes | Shown in Downloads (full row title). The language control shows it when `language_name` is absent |
-| `language_name` | no | The language's own name, such as `Efik`. The language control and the language sheet show it. The app has no language table, so a new language needs no app release |
+| `display_name` | yes | Shown in Downloads (full row title) |
 | `revision` | yes | Empty on first pack create; UTC ISO-8601 after the first revise. Client stores it; send as `since` on sync when non-empty |
 | `size` | no | Bytes; client shows e.g. `4.2 MB` |
 | `requires_sign_in` | no | Real gate for download/sync. Default client assumption if omitted: `true`. Seeded EN/LA start installed without a network call |
@@ -129,28 +128,11 @@ Lists every pack available for download or sync. The app merges this with local 
 
 | Key | Used by | Notes |
 | :--- | :--- | :--- |
-| `versification` | `readings` | Numbering the verses follow, normally `lectionary`. The server publishes verses under the lectionary's numbering. The client does no mapping |
-| `coverage_through` | `readings` | Last date the pack covers, `YYYY-MM-DD`. Informational: Downloads shows "Readings available through …" |
-| `region` | `calendar` | Two-letter country code for a calendar pack, such as `ng` |
+| `versification` | `readings` | `lectionary`. The client does no verse-number mapping |
+| `coverage_through` | `readings` | Optional date. Informational ("readings available through …"). Not a window |
+| `region` | `calendar` | Optional country or region code, for example `ng` |
 
-Add future readings-only (or other type-only) fields here instead of new top-level catalog properties.
-
-**Calendar packs (`calendar-{id}`):** `mode: "download"`, `requires_sign_in` per the catalog. A calendar pack is one lectionary in one language, with the country's feast days (`days`), `sunday`, `feria`, `proper` item tables, and `formulas`. The envelope and item fields are in the readings plan (`docs/readings-implementation.md`, §5). Catalog row:
-
-```json
-{
-  "pack_id": "calendar-ng-en",
-  "type": "calendar",
-  "language": "en",
-  "display_name": "Nigeria · English",
-  "revision": "2026-10-01T12:00:00.000Z",
-  "requires_sign_in": false,
-  "mode": "download",
-  "metadata": { "region": "ng" }
-}
-```
-
-Calendar packs carry headings, closings, acclamation phrases, and any lectionary text in their language. The app never stores that text in git. The bundled Latin Rite seed carries citations and slot headings only.
+There is no `display_window`. Add future type-only fields here instead of new catalog columns. The Bible version is the `pack_id` suffix (`readings-rsvce`). A calendar's id is the same (`calendar-ng-en`: country, language, or diocese).
 
 **Order of Mass defaults:** the client seeds `order-en` and `order-la` as installed on first run (bundled assets). Catalog rows for those ids are optional. Every other Order language (`order-es`, `order-efi`, …) is `mode: "download"` and is installed only after `GET …/download`.
 
@@ -237,7 +219,7 @@ Do not include admin-only fields (`import_source`, rights follow-up columns).
 
 `GET /v1/packs/order-{lang}/download`
 
-Language belongs on the **envelope** only (`language: "es"`). Do not nest a language name in `data`. The catalog row carries the label (`language_name`, else `display_name`).
+Language belongs on the **envelope** only (`language: "es"`). Do not send a nested display name or `language_name`. The client derives the UI label from that code (`es` → Spanish).
 
 `data` is the list of major Mass parts (Introductory Rites, Liturgy of the Word, …). Each part has its own `items`. Sort by `order` ascending (do not rely on array position alone).
 
@@ -323,7 +305,7 @@ Rules for editors / the API:
 
 `GET /v1/packs/rosary-{lang}/download`
 
-Language belongs on the **envelope** only (`language: "es"`). The catalog row carries the label.
+Language belongs on the **envelope** only (`language: "es"`). The client derives the UI label from that code.
 
 `data` is an object with `prayers` (fixed keys) and `mysteries` (the four sets). Sort mystery sets and titles by `order` ascending. The guided UI builds the traditional 81-step sequence from this pack (opening, five decades, closing).
 
@@ -401,7 +383,7 @@ Rosary packs use `mode: "download"` only — never the Sync route.
 
 `GET /v1/packs/litanies-{lang}/download`
 
-Language belongs on the **envelope** only (`language: "es"`). The catalog row carries the label.
+Language belongs on the **envelope** only (`language: "es"`). The client derives the UI label from that code.
 
 `data` is the list of litanies. Sort by `order` ascending. Each litany has `lines` (call-and-response). A line may omit `response` for a full-width call-only row.
 
@@ -493,9 +475,9 @@ Language belongs on the **envelope** only. `data` is the list of prayers. Sort b
 
 `GET /v1/packs/stations-{lang}/download`
 
-Language belongs on the **envelope** only (`language: "es"`). The catalog row carries the label.
+Language belongs on the **envelope** only (`language: "es"`). The client derives the UI label from that code.
 
-`data` is the list of stations, traditionally fourteen. Sort by `order` ascending. The client shows a bundled illustration for orders 1–14; do not send image URLs.
+`data` is an object with `opening`, `stations` (traditionally fourteen), `closing`, and shared `prayers` (same pattern as Rosary). Sort stations by `order` ascending. The guided UI walks opening → each station → closing. The client shows a bundled illustration for station orders 1–14; do not send image URLs. Optional `hymns` entries point at an installed hymns pack (`language` + `hymn_number` + `section_ids`); skip a hymn when that pack or section is missing.
 
 ```json
 {
@@ -503,31 +485,90 @@ Language belongs on the **envelope** only (`language: "es"`). The catalog row ca
   "type": "stations",
   "language": "es",
   "revision": "2026-10-01T12:00:00.000Z",
-  "data": [
-    {
-      "order": 1,
-      "id": "condemned",
-      "title": "Jesús es condenado a muerte",
-      "reference": "Lucas 23:24–25",
-      "meditation": "Jesús permanece ante un juicio marcado por el miedo.",
-      "prayer": "Señor Jesús, camina con nosotros en el amor. Amén."
+  "data": {
+    "opening": {
+      "title": "Oración inicial",
+      "text": "Oh Jesucristo, Señor mío…",
+      "hymns": [{ "language": "es", "hymn_number": 123, "section_ids": ["v1"] }]
+    },
+    "stations": [
+      {
+        "order": 1,
+        "id": "condemned",
+        "title": "Jesús es condenado a muerte",
+        "adoration": {
+          "leader": { "rubric": "genuflecting", "text": "Te adoramos, oh Cristo, y te bendecimos." },
+          "all": { "text": "Porque por tu santa Cruz redimiste al mundo." }
+        },
+        "meditation": {
+          "leader": { "text": "Considera cómo Jesús…" }
+        },
+        "prayers": [
+          { "voice": "all", "text": "Amado Jesús mío…" }
+        ],
+        "common_prayers": ["our_father", "hail_mary", "glory_be"],
+        "hymns": [{ "language": "es", "hymn_number": 123, "section_ids": ["v2"] }]
+      }
+    ],
+    "closing": {
+      "intention": {
+        "label": "En conclusión",
+        "text": "Un Padrenuestro, Avemaría y Gloria al Padre, por la intención del Santo Padre.",
+        "common_prayers": ["our_father", "hail_mary", "glory_be"]
+      },
+      "our_lady_of_sorrows": {
+        "title": "Oración a Nuestra Señora de los Dolores",
+        "text": "Oh santísima Madre, Reina de los dolores…"
+      },
+      "hymns": []
+    },
+    "prayers": {
+      "our_father": "Padre nuestro…",
+      "hail_mary": "Dios te salve, María…",
+      "glory_be": "Gloria al Padre…"
     }
-  ]
+  }
 }
 ```
 
 **Envelope** — same as Order (`pack_id`, `type`, `language`, `revision`, `data`).
 
-**`data[]` (stations)**
+**`data.opening`**
+
+| Field | Required | Notes |
+| :--- | :---: | :--- |
+| `title` | yes | Opening heading |
+| `text` | yes | Opening prayer body. Newlines are significant |
+| `hymns` | no | Hymn refs after the opening |
+
+**`data.stations[]`**
 
 | Field | Required | Notes |
 | :--- | :---: | :--- |
 | `order` | yes | 1-based sort key. Orders 1–14 match the bundled illustrations |
 | `id` | no | Stable id; client falls back to a slug of `title` |
-| `title` | yes | List and detail heading |
-| `reference` | no | Scripture citation shown under the title. A reference, not verse text |
-| `meditation` | yes | Original reflection. The client labels it as not a scripture quotation |
-| `prayer` | yes | Closing prayer for that station. Newlines are significant |
+| `title` | yes | Station heading |
+| `adoration` | yes | `leader` and `all` spoken lines (`text` required; optional `rubric` on either) |
+| `meditation` | yes | `leader.text` reflection for the station |
+| `prayers` | yes | One or more `{ voice, text }` lines after the meditation |
+| `common_prayers` | yes | Keys into `data.prayers` (e.g. `our_father`) shown after the station prayers |
+| `hymns` | no | Hymn refs for that station |
+
+**`data.closing`**
+
+| Field | Required | Notes |
+| :--- | :---: | :--- |
+| `intention` | yes | `label`, `text`, and `common_prayers` for the Holy Father intention |
+| `our_lady_of_sorrows` | yes | `title` and `text` for the closing Marian prayer |
+| `hymns` | no | Hymn refs after the closing |
+
+**`data.prayers`**
+
+| Field | Required | Notes |
+| :--- | :---: | :--- |
+| `our_father` | yes | Our Father |
+| `hail_mary` | yes | Hail Mary |
+| `glory_be` | yes | Glory Be |
 
 Litanies, prayers, and stations packs use `mode: "download"` only — never the Sync route.
 
@@ -588,29 +629,23 @@ Empty `data` when `since` already matches the catalog `revision` means “still 
   "pack_id": "readings-rsvce",
   "type": "readings",
   "language": "en",
-  "revision": "2026-10-18T14:02:11.000Z",
-  "metadata": {
-    "versification": "lectionary",
-    "coverage_through": "2026-12-31"
-  },
+  "revision": "2026-10-20T09:15:03.421Z",
+  "metadata": { "versification": "lectionary", "coverage_through": "2026-12-31" },
   "data": [
     {
       "book": "ISA",
       "chapter": 7,
       "verse": 14,
       "text": "Test narration. Test quoted words.",
-      "segments": [
-        { "t": "Test narration.", "part": "a" },
-        { "t": " Test quoted words.", "part": "b", "style": "quote" }
-      ],
       "updated_at": "2026-10-19T12:00:00Z",
       "deleted_at": null
     }
-  ]
+  ],
+  "next_cursor": null
 }
 ```
 
-Verse rows have no `date` and no `display_window`. Every verse in the pack is stored. `book` is a USFM id (`ISA`, `PSA`, `1CO`). `segments` is optional (see the readings plan §7.3). Paging uses `cursor` and `next_cursor` (readings plan §10.3). Translation key for local verse storage = `pack_id` without the `readings-` prefix (`rsvce`).
+Translation key for local verse storage = `pack_id` without the `readings-` prefix (`rsvce`). Verse text only for dates inside `metadata.display_window` (fallback: catalog `metadata` for that pack).
 
 
 | Status | Meaning |
@@ -626,11 +661,9 @@ Verse rows have no `date` and no `display_window`. Every verse in the pack is st
 
 ### `PUT /v1/bookmarks`
 
-Auth: **required**. Merge local saved items after sign-in. A row is one hymn, special prayer, or litany. The device keeps the 50 newest saved items and drops the oldest. A dropped or removed item is sent with `deletedAt`, so the account does not hand it back as saved.
+Auth: **required**. Merge local saved items after sign-in. A row is one hymn, special prayer, or litany.
 
 **Body** — JSON array of bookmark rows.
-
-`type` is a slug: `hymns`, `prayers` (special prayers), `litanies`, or any other content slug. `id` is that item's id. Hymn ids are per hymn. Prayer and litany ids are shared across languages. `packId` is the catalog pack the item was saved from (`hymns-en`, `litanies-ig`, …). Opening a bookmark uses that pack, not the current UI language. `createdAt` and `deletedAt` are milliseconds since epoch. `deletedAt` is `null` while the item is saved, or the client time when it was removed. The account keeps the row either way, so another device can drop it. Clients cap `titleSnapshot` at 200 characters. Merge identity is `type` + `id` + `packId`.
 
 ```json
 [
@@ -659,9 +692,24 @@ Auth: **required**. Merge local saved items after sign-in. A row is one hymn, sp
 ]
 ```
 
+| Field | Required | Notes |
+| :--- | :---: | :--- |
+| `type` | yes | `hymns`, `prayers`, or `litanies` |
+| `id` | yes | That item's id. Hymn ids are per hymn. Prayer and litany ids are shared across languages |
+| `packId` | yes | Catalog pack the item was saved from (`hymns-en`, `litanies-ig`, …). Opening a bookmark uses this pack, not the current UI language |
+| `titleSnapshot` | yes | Title shown if the item is later missing on this device. Clients cap this at 200 characters |
+| `createdAt` | yes | Client create time, milliseconds since epoch. A save after a removal uses a new `createdAt` |
+| `deletedAt` | no | Milliseconds since epoch when the item was removed. `null` while it is still saved. The row stays so other devices can drop it |
+
+`PUT` is a merge. Send tombstones (`deletedAt` set) for removals. Do not omit a removed row and expect the server to delete it.
+
 ### `GET /v1/bookmarks`
 
-Auth: **required**. List envelope: `{ "data": [ …same bookmark rows… ], "page", "pageSize", "total" }`. Client merges by `type`, `id`, and `packId`. A row with `deletedAt` set is removed on the device when that time is not older than the local save. A saved row the device does not have is inserted. Other local saves stay.
+Auth: **required**. List envelope: `{ "data": [ …same bookmark rows, including tombstones… ], "page", "pageSize", "total" }`.
+
+The client applies a remote row when its time is at least as new as the local row. For a removal that time is `deletedAt`. For a save it is `createdAt`. An older tombstone does not remove a newer local save. After the server has echoed a tombstone (or omitted it from a complete list), the client drops that local row.
+
+A hymn removed by pack sync (`deleted_at` on the hymn) tombstones its bookmark on a signed-in device. The same sync then `PUT`s that tombstone.
 
 `PUT` returns the same list envelope after merge.
 
@@ -669,7 +717,7 @@ Auth: **required**. List envelope: `{ "data": [ …same bookmark rows… ], "pag
 
 ## 5. Auth (Better Auth)
 
-See **[`api-mobile-auth.md`](./api-mobile-auth.md)** for full routes, the https → `perfectliturgy://auth` bridge, Neon trusted domains, OAuth, magic link, and Apple (self-hosted) requirements.
+See **[`api-mobile-auth.md`](./api-mobile-auth.md)** for full routes, the https → `perfectliturgy://auth` bridge, Neon trusted domains, OAuth, magic link, and Apple via `/auth/mobile/start?provider=apple` (native sheet not supported on Managed Auth yet).
 
 Summary: `AUTH_BASE_URL` defaults to production (`https://api.perfectliturgy.com`); override with ngrok for dev. Paths are `/api/auth/...`. Neon Auth URL stays server-side. Mobile deep link is `perfectliturgy://auth`.
 
@@ -685,7 +733,7 @@ Summary: `AUTH_BASE_URL` defaults to production (`https://api.perfectliturgy.com
 | First get readings / Rosary / Order | `GET /v1/packs/{id}/download` (auth) |
 | Sync button / Wi‑Fi | When online: for each installed hymn + readings pack — full `GET …/download` if this device has no stored revision, else `GET …/sync?since={storedRevision}`; when signed in also `PUT` then `GET /v1/bookmarks`. When offline: queue and run later |
 | Remove any pack | Local only; next Sync skips it; user may Download again later |
-| Sign in → merge bookmarks | `PUT` then `GET /v1/bookmarks` (auth) |
+| Sign in → merge bookmarks | When this account should receive the device list: `PUT` (including `deletedAt` tombstones) then `GET /v1/bookmarks`. A different account is asked first. Keeping items on the device skips both calls |
 
 ---
 

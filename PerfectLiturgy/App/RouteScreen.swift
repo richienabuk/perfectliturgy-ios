@@ -14,8 +14,8 @@ struct RouteScreen: View {
             RosaryView()
         case .stations:
             StationsView()
-        case .station(let order):
-            StationView(order: order)
+        case .stationStep(let step):
+            StationStepView(step: step)
         case .litanies:
             LitaniesView()
         case .litany(let id):

@@ -48,7 +48,7 @@ Four stores. Pick the one that matches the lifetime of the data.
 | App bundle | Seed JSON, `lectionary.json` and `lectionary-latin-rite.json`, station images `station-01.webp` through `station-14.webp`, fonts | Reinstall replaces it |
 | SwiftData | Hymns and sections, bookmarks, Bible verses, Bible versions | Relaunch, until the user removes the pack |
 | Application Support | Downloaded Order of Mass, Rosary, Litanies, Stations, Prayers, and calendar pack JSON (`calendar-{id}`), plus the last pack catalog | Relaunch. Remove deletes that file |
-| UserDefaults | Installed pack ids, stored revisions, appearance, heading scale, body scale, auto sync, chosen Bible version, chosen calendar, last 8 hymn visits | Relaunch |
+| UserDefaults | Installed pack ids, stored revisions, appearance, heading scale, body scale, auto sync, chosen Bible version, chosen calendar, last 8 hymn visits, local Stations hymn attachments | Relaunch |
 | Keychain | Session token | Relaunch and reinstall of the same bundle id, until sign-out |
 
 Navigation path, the open filter sheet, and the hymn search field live in memory for the session.
@@ -240,7 +240,7 @@ The language control lists only the installed languages of that pack type, named
 
 That is 81 steps. The meditation line is "Consider {mystery}. Hold this moment in prayer as you begin the decade." Drop a leading "The ", "La ", or "El " from the title. Show the set name, the mystery index, and a bead map for the ten Hail Marys.
 
-**Stations.** List, then one station. Orders 1–14 use the bundled illustration. Show the title, the scripture citation, the meditation, and the prayer. The meditation is a reflection, not a scripture quotation.
+**Stations.** List the opening, the stations, and the closing. The guided walk is opening → each station → closing. Orders 1–14 use the bundled illustration. A station shows adoration (leader and all), the meditation, the station prayers, the common prayers from the pack, and any hymns. The opening and closing follow the same hymn pattern. Pack hymn refs point at an installed hymns pack by language, number, and section ids; skip a hymn when that pack or section is missing. The person can also attach a hymn from an installed hymns pack to the opening, a station, or the closing on this device.
 
 **Litanies.** List, then one litany. A line is call and response. A line with no response is one full-width row. The list and the litany page can save it.
 
@@ -272,7 +272,7 @@ Mass Times opens `https://mass-times.perfectliturgy.com` in a Safari view contro
 | :--- | :--- |
 | Order of Mass | Fixed Mass texts in your downloaded languages |
 | Holy Rosary | Mysteries and a step-by-step guide |
-| Stations of the Cross | Fourteen stations with reflections |
+| Stations of the Cross | Opening, fourteen stations, and closing prayers |
 | Litanies | Saints, Our Lady, the Sacred Heart, and more |
 | Special Prayers | A saved collection for daily life |
 | Downloads | Manage languages and content packs |

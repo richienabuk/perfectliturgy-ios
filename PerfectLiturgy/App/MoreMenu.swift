@@ -33,7 +33,7 @@ nonisolated enum MoreMenu {
             ),
             Row(
                 title: "Stations of the Cross",
-                subtitle: "Fourteen stations with reflections",
+                subtitle: "Opening, fourteen stations, and closing prayers",
                 systemImage: "cross",
                 route: .stations
             ),

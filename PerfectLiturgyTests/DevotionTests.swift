@@ -204,6 +204,84 @@ private func catalogRow(_ id: String, type: String, language: String, name: Stri
     #expect(RosaryGuide.steps(prayers: pack.prayers, set: pack.mysteries[0]).count == 81)
 }
 
+@Test func `stations pack walks opening stations and closing`() throws {
+    let json = """
+    {"language":"en","data":{"opening":{"title":"Test opening","text":"Open.","hymns":[{"language":"en","hymn_number":1,"section_ids":["v1"]}]},"stations":[{"order":2,"id":"later","title":"Later","adoration":{"leader":{"rubric":"kneel","text":"L2"},"all":{"text":"A2"}},"meditation":{"leader":{"text":"M2"}},"prayers":[{"voice":"all","text":"P2"}],"common_prayers":["our_father"],"hymns":[]},{"order":1,"id":"first","title":"First","adoration":{"leader":{"text":"L1"},"all":{"text":"A1"}},"meditation":{"leader":{"text":"M1"}},"prayers":[{"voice":"all","text":"P1"},{"voice":"leader","text":"P1b"}],"common_prayers":["our_father","hail_mary","glory_be"],"hymns":[]}],"closing":{"intention":{"label":"In conclusion","text":"For the Holy Father.","common_prayers":["our_father","hail_mary","glory_be"]},"our_lady_of_sorrows":{"title":"Our Lady","text":"Marian."},"hymns":[]},"prayers":{"our_father":"Father.","hail_mary":"Mary.","glory_be":"Glory."}}}
+    """
+    let body = try #require(DevotionLibrary.decode(.stations, data: Data(json.utf8)))
+    guard case .stations(_, let pack) = body else {
+        Issue.record("Expected a stations pack")
+        return
+    }
+    #expect(pack.opening.title == "Test opening")
+    #expect(pack.stations.map(\.title) == ["First", "Later"])
+    #expect(pack.stations[0].adoration.leader.text == "L1")
+    #expect(pack.stations[0].prayers.map(\.text) == ["P1", "P1b"])
+    #expect(pack.stations[0].commonPrayers == ["our_father", "hail_mary", "glory_be"])
+    #expect(pack.prayers.text(for: "hail_mary") == "Mary.")
+    #expect(pack.closing.ourLadyOfSorrows.title == "Our Lady")
+    #expect(pack.opening.hymns == [StationHymnRef(language: "en", hymnNumber: 1, sectionIds: ["v1"])])
+
+    let steps = StationsGuide.steps(in: pack)
+    #expect(steps.count == 4)
+    #expect(steps == [.opening, .station(order: 1), .station(order: 2), .closing])
+    #expect(StationsGuide.neighbor(of: .opening, in: pack, delta: 1) == .station(order: 1))
+    #expect(StationsGuide.neighbor(of: .closing, in: pack, delta: -1) == .station(order: 2))
+    #expect(StationsGuide.neighbor(of: .closing, in: pack, delta: 1) == nil)
+}
+
+@Test func `bundled stations include opening fourteen stations and closing`() throws {
+    guard case .stations(_, let pack) = DevotionLibrary.load(.stations, language: "en") else {
+        Issue.record("Bundled English stations did not load")
+        return
+    }
+    #expect(pack.stations.count == 14)
+    #expect(StationsGuide.steps(in: pack).count == 16)
+    #expect(!pack.opening.text.isEmpty)
+    #expect(!pack.stations[0].meditation.isEmpty)
+    #expect(!pack.stations[0].adoration.leader.text.isEmpty)
+    #expect(pack.stations[0].commonPrayers == ["our_father", "hail_mary", "glory_be"])
+    #expect(!pack.prayers.ourFather.isEmpty)
+    #expect(!pack.closing.ourLadyOfSorrows.text.isEmpty)
+}
+
+@Test func `fixture stations stay as test lines`() throws {
+    let url = try #require(
+        Bundle.main.url(forResource: "stations_en", withExtension: "json", subdirectory: "Fixtures")
+            ?? Bundle.main.url(forResource: "stations_en", withExtension: "json")
+            ?? Bundle(for: DesignPreferences.self).url(forResource: "stations_en", withExtension: "json", subdirectory: "Devotions/Fixtures")
+            ?? Bundle(for: DesignPreferences.self).url(forResource: "stations_en", withExtension: "json")
+    )
+    // Prefer the repo fixture file when the test host does not flatten resource folders.
+    let fixtureURL = URL(fileURLWithPath: #filePath)
+        .deletingLastPathComponent()
+        .deletingLastPathComponent()
+        .appending(path: "PerfectLiturgy/Devotions/Fixtures/stations_en.json")
+    let data = try Data(contentsOf: FileManager.default.fileExists(atPath: fixtureURL.path) ? fixtureURL : url)
+    guard case .stations(_, let pack) = DevotionLibrary.decode(.stations, data: data) else {
+        Issue.record("Fixture stations did not decode")
+        return
+    }
+    #expect(pack.opening.title == "Test opening")
+    #expect(pack.stations[0].meditation == "Test reflection.")
+}
+
+@Test func `station hymn attachments survive a relaunch of the store`() throws {
+    let suite = "stations-hymns-\(UUID().uuidString)"
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defaults.removePersistentDomain(forName: suite)
+    let first = StationHymnAttachments(defaults: defaults)
+    let ref = StationHymnRef(language: "en", hymnNumber: 12, sectionIds: ["v1"])
+    first.attach(ref, language: "en", step: .station(order: 3))
+    first.attach(ref, language: "en", step: .station(order: 3))
+    #expect(first.hymns(language: "en", step: .station(order: 3)) == [ref])
+
+    let second = StationHymnAttachments(defaults: defaults)
+    #expect(second.hymns(language: "en", step: .station(order: 3)) == [ref])
+    second.remove(ref, language: "en", step: .station(order: 3))
+    #expect(second.hymns(language: "en", step: .station(order: 3)).isEmpty)
+}
+
 @Test func `reader text follows the heading and body scales`() {
     let small = ReadingScale(headings: 0.8, body: 0.8)
     let large = ReadingScale(headings: 1.4, body: 1.4)
