@@ -34,6 +34,8 @@
 	<dict>
 		<key>UIColorName</key>
 		<string>plBackground</string>
+		<key>UIImageName</key>
+		<string>LogoSymbol</string>
 	</dict>
 	<key>UIBackgroundModes</key>
 	<array>

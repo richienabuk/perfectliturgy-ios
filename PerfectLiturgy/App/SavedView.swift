@@ -186,6 +186,8 @@ struct SavedView: View {
 
     @Query(sort: \Bookmark.createdAt, order: .reverse) private var bookmarks: [Bookmark]
     @State private var savedRows: [SavedRow] = []
+    /// False until the hymn store is ready and the rows have been read. Placeholders show until then.
+    @State private var rowsLoaded = false
     @State private var undo: RemovedBookmark?
     @State private var undoTimer: Task<Void, Never>?
 
@@ -195,7 +197,9 @@ struct SavedView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     header
-                    if savedRows.isEmpty {
+                    if !rowsLoaded {
+                        PlaceholderList(count: 3, label: "Loading saved items")
+                    } else if savedRows.isEmpty {
                         Text(SavedRows.emptyNote(signedIn: session.isSignedIn))
                             .font(AppFont.body())
                             .foregroundStyle(palette.mutedForeground.color)
@@ -223,7 +227,10 @@ struct SavedView: View {
         .navigationTitle(SavedRows.heading)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.hidden, for: .navigationBar)
-        .task { reloadRows() }
+        .task {
+            await HymnStore.whenReady()
+            reloadRows()
+        }
         .onChange(of: bookmarks.map(\.key)) { _, _ in reloadRows() }
         .onChange(of: packs.ids) { _, _ in reloadRows() }
         .onChange(of: selection.code(for: .prayers)) { _, _ in reloadRows() }
@@ -263,6 +270,8 @@ struct SavedView: View {
     }
 
     private func reloadRows() {
+        // A row needs its hymn. Until the launch import is done, a saved hymn would read as missing.
+        guard HymnStore.isReady else { return }
         savedRows = SavedRows.rows(
             bookmarks,
             hymnLookup: { HymnImporter.record(id: $0, in: modelContext) },
@@ -278,6 +287,7 @@ struct SavedView: View {
             installed: packs.ids,
             catalogues: PackCatalogStore.shared.packs
         )
+        rowsLoaded = true
     }
 
     private func savedRow(_ row: SavedRow) -> some View {

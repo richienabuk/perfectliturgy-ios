@@ -3,7 +3,7 @@ import SwiftData
 
 /// Saving and removing bookmarks. Hymns, prayers, and litanies all go through here.
 enum Bookmarks {
-    static func fetch(type: String, id: String, packId: String, in context: ModelContext) throws -> Bookmark? {
+    nonisolated static func fetch(type: String, id: String, packId: String, in context: ModelContext) throws -> Bookmark? {
         let key = BookmarkType.key(type: type, id: id, packId: packId)
         let descriptor = FetchDescriptor<Bookmark>(predicate: #Predicate { $0.key == key })
         return try context.fetch(descriptor).first
@@ -59,7 +59,7 @@ enum Bookmarks {
     }
 
     /// The row as the account sends it.
-    static func draft(of bookmark: Bookmark) -> BookmarkDraft {
+    nonisolated static func draft(of bookmark: Bookmark) -> BookmarkDraft {
         BookmarkDraft(
             type: bookmark.type,
             id: bookmark.itemId,
@@ -88,7 +88,7 @@ enum Bookmarks {
 }
 
 /// Fills `packId` and rewrites keys for bookmarks saved before pack identity existed.
-enum BookmarkMigration {
+nonisolated enum BookmarkMigration {
     static func backfillPackIds(in context: ModelContext) throws {
         let all = try context.fetch(FetchDescriptor<Bookmark>())
         var changed = false

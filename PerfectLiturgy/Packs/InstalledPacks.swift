@@ -1,7 +1,7 @@
 import Foundation
 
 /// Pack ids that ship in the app. Readings and country calendars are not among them.
-enum ContentPack {
+nonisolated enum ContentPack {
     static let bundledIDs = [
         "hymns-en",
         "hymns-la",
@@ -25,7 +25,7 @@ enum ContentPack {
 /// Installed pack ids. A missing key means the bundled set. Removal writes the list that remains.
 @Observable
 final class InstalledPacks {
-    static let storageKey = "installedPackIDs"
+    nonisolated static let storageKey = "installedPackIDs"
 
     private let defaults: UserDefaults
     private(set) var ids: Set<String>

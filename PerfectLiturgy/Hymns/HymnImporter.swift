@@ -7,7 +7,7 @@ extension Notification.Name {
     static let hymnStoreDidChange = Notification.Name("com.perfectliturgy.hymnStoreDidChange")
 }
 
-struct HymnPayload: Decodable, Equatable {
+nonisolated struct HymnPayload: Decodable, Equatable {
     var id: String
     var language: String
     var hymnNumber: Int
@@ -31,7 +31,7 @@ struct HymnPayload: Decodable, Equatable {
     var backgroundNotes: String?
     var deletedAt: String?
 
-    struct SectionPayload: Decodable, Equatable {
+    nonisolated struct SectionPayload: Decodable, Equatable {
         var id: String?
         var type: String
         var label: String?
@@ -91,11 +91,11 @@ struct HymnPayload: Decodable, Equatable {
     }
 }
 
-private struct HymnEnvelope: Decodable {
+private nonisolated struct HymnEnvelope: Decodable {
     var data: [HymnPayload]
 }
 
-enum HymnDecoder {
+nonisolated enum HymnDecoder {
     static func payloads(from data: Data) throws -> [HymnPayload] {
         let decoder = JSONDecoder()
         decoder.keyDecodingStrategy = .convertFromSnakeCase
@@ -106,7 +106,7 @@ enum HymnDecoder {
     }
 }
 
-enum HymnBundles {
+nonisolated enum HymnBundles {
     /// Catalogues only. Fixture files stay in the bundle for tests and are not imported.
     static let resourceNames = [
         "hymns_en_catalogue",
@@ -131,7 +131,9 @@ enum HymnBundles {
     }
 }
 
-enum HymnImporter {
+/// Pure import logic. It runs on the launch import's background context as well as on the main
+/// actor, so nothing here is main-actor isolated.
+nonisolated enum HymnImporter {
     private static let logger = Logger(subsystem: "com.perfectliturgy", category: "hymns")
     private static let signatureKey = "hymns.importSignature"
     private static let searchKeyVersionKey = "hymns.searchKeyVersion"
@@ -172,6 +174,21 @@ enum HymnImporter {
         try save(context)
         if try context.fetchCount(FetchDescriptor<HymnRecord>()) > 0 {
             defaults.set(signature, forKey: signatureKey)
+        }
+    }
+
+    /// Everything the hymn store needs at launch, in order: the bundled hymns, then the saved-item keys.
+    /// Each step logs its own failure and the next step still runs.
+    static func startupImport(into context: ModelContext, bundle: Bundle, defaults: UserDefaults) {
+        do {
+            try importBundledIfNeeded(into: context, bundle: bundle, defaults: defaults)
+        } catch {
+            logger.error("The bundled hymns could not be imported.")
+        }
+        do {
+            try BookmarkMigration.backfillPackIds(in: context)
+        } catch {
+            logger.error("Saved items could not be updated for pack identity.")
         }
     }
 
@@ -226,9 +243,12 @@ enum HymnImporter {
     }
 
     /// Saves, then tells screens to copy hymn rows again. Reading a deleted row traps.
+    /// The notice is posted on the main actor, so a save made by the background import is safe too.
     private static func save(_ context: ModelContext) throws {
         try context.save()
-        NotificationCenter.default.post(name: .hymnStoreDidChange, object: context)
+        Task { @MainActor in
+            NotificationCenter.default.post(name: .hymnStoreDidChange, object: nil)
+        }
     }
 
     static func page(id: String, in context: ModelContext) -> HymnPage? {
@@ -481,7 +501,30 @@ enum HymnImporter {
 enum HymnStore {
     private static let logger = Logger(subsystem: "com.perfectliturgy", category: "store")
 
+    /// Opening the store does no import, so the first screen can draw at once.
     static let shared: ModelContainer = open()
+
+    /// True once this launch's bundled import has finished. Screens that show hymn rows wait for it.
+    private(set) static var isReady = false
+    private static var importTask: Task<Void, Never>?
+
+    /// Starts the launch import once, on a background context. Call it after the first frame.
+    static func startImport() {
+        guard importTask == nil else { return }
+        let container = shared
+        importTask = Task { @MainActor in
+            await HymnImportWorker(modelContainer: container).run()
+            isReady = true
+            NotificationCenter.default.post(name: .hymnStoreDidChange, object: nil)
+        }
+    }
+
+    /// Returns once the bundled hymns are in the store. Starts the import if it has not started yet.
+    static func whenReady() async {
+        guard !isReady else { return }
+        startImport()
+        await importTask?.value
+    }
 
     /// A store that will not open is moved aside and made again, so the app still starts.
     /// If even that fails, the app runs on a store in memory for this launch.
@@ -499,16 +542,6 @@ enum HymnStore {
             } else {
                 fatalError("The hymn store could not be opened.")
             }
-        }
-        do {
-            try HymnImporter.importBundledIfNeeded(into: container.mainContext)
-        } catch {
-            logger.error("The bundled hymns could not be imported.")
-        }
-        do {
-            try BookmarkMigration.backfillPackIds(in: container.mainContext)
-        } catch {
-            logger.error("Saved items could not be updated for pack identity.")
         }
         return container
     }

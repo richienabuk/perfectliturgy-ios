@@ -103,7 +103,10 @@ struct HymnsView: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(spacing: splitsColumns ? 8 : 0) {
-                        if model.isLoaded, model.rows.isEmpty {
+                        if !model.isLoaded {
+                            PlaceholderList(count: 6, label: "Loading hymns")
+                                .padding(.top, 8)
+                        } else if model.rows.isEmpty {
                             Text("No hymns match.")
                                 .font(AppFont.body())
                                 .foregroundStyle(palette.mutedForeground.color)
@@ -338,6 +341,8 @@ struct HymnsView: View {
     }
 
     private func loadCatalogue() async {
+        // Wait for the launch import. Reading an empty store now would show "No hymns match." by mistake.
+        await HymnStore.whenReady()
         await model.load(from: modelContext.container) { filterInputs }
     }
 

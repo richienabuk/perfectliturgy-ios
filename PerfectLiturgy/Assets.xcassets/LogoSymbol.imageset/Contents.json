@@ -3,6 +3,16 @@
     {
       "filename": "logo-symbol.pdf",
       "idiom": "universal"
+    },
+    {
+      "appearances": [
+        {
+          "appearance": "luminosity",
+          "value": "dark"
+        }
+      ],
+      "filename": "logo-symbol-dark.pdf",
+      "idiom": "universal"
     }
   ],
   "info": {

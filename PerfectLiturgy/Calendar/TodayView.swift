@@ -11,6 +11,10 @@ struct TodayView: View {
     @Query(sort: \Bookmark.createdAt, order: .reverse) private var bookmarks: [Bookmark]
     @Environment(\.modelContext) private var modelContext
     @State private var savedRows: [SavedRow] = []
+    /// False until the first readings load. The readings area shows placeholders until then.
+    @State private var pageLoaded = false
+    /// False until the hymn store is ready and saved rows have been read.
+    @State private var savedLoaded = false
     @State private var cachedCalendar = CalendarOption.latinRite
     @State private var page = TodayPage(
         dateLine: TodayPageBuilder.dateLine(for: CivilDate(Date())),
@@ -47,7 +51,7 @@ struct TodayView: View {
         .navigationTitle("Today")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.hidden, for: .navigationBar)
-        .task { reloadSaved() }
+        .task { await loadSaved() }
         .task(id: todayTaskKey) { await reloadPage() }
         .onChange(of: bookmarks.map(\.key)) { _, _ in reloadSaved() }
         .onChange(of: packs.ids) { _, _ in reloadSaved() }
@@ -76,17 +80,22 @@ struct TodayView: View {
             } link: {
                 "Open readings"
             }
-            VStack(spacing: 0) {
-                ForEach(Array(page.readings.enumerated()), id: \.element.id) { index, reading in
-                    readingRow(reading)
-                    if index < page.readings.count - 1 {
-                        Rectangle()
-                            .fill(palette.border.color)
-                            .frame(height: 1)
+            if pageLoaded {
+                VStack(spacing: 0) {
+                    ForEach(Array(page.readings.enumerated()), id: \.element.id) { index, reading in
+                        readingRow(reading)
+                        if index < page.readings.count - 1 {
+                            Rectangle()
+                                .fill(palette.border.color)
+                                .frame(height: 1)
+                        }
                     }
                 }
+                .padding(.horizontal, isWide ? 4 : 0)
+            } else {
+                PlaceholderList(count: 3, label: "Loading readings")
+                    .padding(.horizontal, isWide ? 4 : 0)
             }
-            .padding(.horizontal, isWide ? 4 : 0)
         }
     }
 
@@ -116,6 +125,7 @@ struct TodayView: View {
             source: pair.source,
             fallback: seedFallback
         )
+        pageLoaded = true
     }
 
     private func refreshCalendar() {
@@ -138,7 +148,9 @@ struct TodayView: View {
             } link: {
                 "See saved"
             }
-            if savedRows.isEmpty {
+            if !savedLoaded {
+                PlaceholderList(count: 2, label: "Loading saved items")
+            } else if savedRows.isEmpty {
                 emptySavedCard
             } else {
                 VStack(spacing: 8) {
@@ -261,7 +273,14 @@ struct TodayView: View {
         .background(palette.secondary.color, in: RoundedRectangle(cornerRadius: Radius.lg))
     }
 
+    /// Waits for the launch import, so a saved hymn is not reported as missing while it runs.
+    private func loadSaved() async {
+        await HymnStore.whenReady()
+        reloadSaved()
+    }
+
     private func reloadSaved() {
+        guard HymnStore.isReady else { return }
         savedRows = SavedRows.rows(
             bookmarks,
             hymnLookup: { HymnImporter.record(id: $0, in: modelContext) },
@@ -278,6 +297,7 @@ struct TodayView: View {
             catalogues: PackCatalogStore.shared.packs,
             limit: 5
         )
+        savedLoaded = true
     }
 
     private var emptySavedCard: some View {

@@ -22,16 +22,13 @@ struct PerfectLiturgyApp: App {
         bookmarkPush = Task { @MainActor in
             try? await Task.sleep(for: .seconds(1.5))
             guard !Task.isCancelled, session.isSignedIn, LinkMonitor.shared.link.online else { return }
+            await HymnStore.whenReady()
             try? await session.mergeBookmarks(client: .live, context: HymnStore.shared.mainContext)
         }
     }
 
-    init() {
-        AppFonts.register()
-        AppChrome.apply()
-        _ = BibleStore.shared
-        let design = DesignPreferences()
-        let packs = InstalledPacks()
+    /// Drops installed packs whose files are gone or unreadable. Runs after the first frame, not before it.
+    private func reconcileInstalledPacks() {
         BibleStore.reconcileInstalled(packs: packs, defaults: .standard)
         let root = DevotionLibrary.applicationSupport
         CalendarPackReader.reconcileInstalled(
@@ -40,6 +37,14 @@ struct PerfectLiturgyApp: App {
             root: root,
             catalog: PackFiles.loadCatalog(root: root)?.packs ?? []
         )
+    }
+
+    /// Init does only what the first frame needs. Stores open lazily, and the import and checks run in `.task`.
+    init() {
+        AppFonts.register()
+        AppChrome.apply()
+        let design = DesignPreferences()
+        let packs = InstalledPacks()
         let session = AppSession()
         _design = State(initialValue: design)
         _packs = State(initialValue: packs)
@@ -87,6 +92,9 @@ struct PerfectLiturgyApp: App {
                     pushBookmarksSoon()
                 }
                 .task {
+                    // Launch work runs after the first frame. The hymn import waits behind the first screen.
+                    HymnStore.startImport()
+                    reconcileInstalledPacks()
                     LinkMonitor.shared.onUpdate = {
                         Task { await SyncController.shared.runAutomatic() }
                     }

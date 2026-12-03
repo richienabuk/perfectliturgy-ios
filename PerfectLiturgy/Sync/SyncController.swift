@@ -38,6 +38,8 @@ enum SyncRuntime {
 
     static func configure(session: AppSession, packs: InstalledPacks, design: DesignPreferences) {
         run = {
+            // A sync writes hymns, so it waits for the launch import to finish.
+            await HymnStore.whenReady()
             let root = DevotionLibrary.applicationSupport
             let catalog = PackFiles.loadCatalog(root: root)?.packs ?? []
             return await ContentSync.run(

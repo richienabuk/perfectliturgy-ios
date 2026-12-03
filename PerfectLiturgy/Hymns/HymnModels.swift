@@ -99,7 +99,7 @@ nonisolated final class HymnSectionRecord {
 /// with `deletedAt` until the account has it. The key is `type|id|packId`. `language` stays on
 /// the device so a removed pack can still be named.
 @Model
-final class Bookmark {
+nonisolated final class Bookmark {
     @Attribute(.unique) var key: String
     var type: String
     var itemId: String
@@ -135,7 +135,7 @@ final class Bookmark {
 }
 
 @Model
-final class HymnVisit {
+nonisolated final class HymnVisit {
     @Attribute(.unique) var hymnId: String
     var openedAt: Date
 

@@ -446,7 +446,7 @@ enum BookmarkSync {
         try BookmarkLimit.enforce(in: context, defaults: defaults)
     }
 
-    static func milliseconds(_ date: Date) -> Int64 {
+    nonisolated static func milliseconds(_ date: Date) -> Int64 {
         Int64((date.timeIntervalSince1970 * 1000).rounded())
     }
 }
